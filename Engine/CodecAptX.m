@@ -48,9 +48,11 @@ static uint8_t AptxFrequencyBit(double rate) {
     if ((self = [super init])) {
         _hd = hd;
         _rate = rate;
-        _aptx = aptx_init(hd ? 1 : 0);
         _frameBytes = hd ? kAptxHDFrameBytes : kAptxFrameBytes;
         _payloadOffset = hd ? kRTPHeaderBytes : 0;
+        if (outMTU < _payloadOffset + _frameBytes) return nil;
+        _aptx = aptx_init(hd ? 1 : 0);
+        if (!_aptx) return nil;
         _aptxFrames = (outMTU - _payloadOffset) / _frameBytes;
         _framesPerCall = _aptxFrames * kSamplesPerAptxFrame;
     }
@@ -144,8 +146,8 @@ static uint8_t AptxFrequencyBit(double rate) {
 
 - (id<A2DPEncoder>)encoderForConfiguration:(CodecConfiguration *)configuration outMTU:(uint16_t)outMTU options:(CodecOptions *)options error:(NSString **)error {
     AptxEncoder *encoder = [[AptxEncoder alloc] initWithHD:self.hd rate:configuration.sampleRate outMTU:outMTU];
-    if (encoder.framesPerCall == 0) {
-        if (error) *error = [NSString stringWithFormat:@"Media channel MTU %u is too small", outMTU];
+    if (!encoder) {
+        if (error) *error = [NSString stringWithFormat:@"Cannot initialize %@ at media MTU %u", self.displayName, outMTU];
         return nil;
     }
     BBLog(@"%@ stream parameters: %zu samples per packet (%.2f ms), theoretical bitrate %.1f kbps", self.displayName, encoder.framesPerCall,

@@ -181,6 +181,9 @@ static const size_t kRTPHeaderBytes = 12;
 static const uint8_t kRTPPayloadType = 96;
 void A2DPWriteRTPHeader(uint8_t *p, uint16_t sequence, uint32_t timestamp, uint32_t ssrc, BOOL marker);
 
+// Explicit highest mode, independent of the 44.1 and 48 kHz source families.
+extern const double A2DPHighestSampleRate;
+
 // Pick a sample rate: use desired if it is in rates; otherwise, within the same family (44.1/88.2 or 48/96), the highest rate not above desired,
 // or failing that the lowest rate above it; when strict, do not cross families (return 0), otherwise when crossing families prefer 48k, then the highest
 double A2DPBestSampleRate(NSArray<NSNumber *> *rates, double desired, BOOL strict);

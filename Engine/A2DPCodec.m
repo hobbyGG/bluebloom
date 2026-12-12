@@ -87,7 +87,14 @@ void A2DPWriteRTPHeader(uint8_t *p, uint16_t sequence, uint32_t timestamp, uint3
     p[11] = (uint8_t)ssrc;
 }
 
+const double A2DPHighestSampleRate = -1;
+
 double A2DPBestSampleRate(NSArray<NSNumber *> *rates, double desired, BOOL strict) {
+    if (desired == A2DPHighestSampleRate) {
+        double highest = 0;
+        for (NSNumber *rate in rates) highest = MAX(highest, rate.doubleValue);
+        return highest;
+    }
     if ([rates containsObject:@(desired)]) return desired;
     double family = fmod(desired, 44100) == 0 ? 44100 : 48000;
     double below = 0, above = 0;

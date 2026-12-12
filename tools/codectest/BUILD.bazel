@@ -144,3 +144,22 @@ cc_test(
     size = "small",
     deps = [":avrcp_frames_lib"],
 )
+
+# Exercise the controller and codec negotiation without real Bluetooth or audio devices.
+objc_library(
+    name = "session_checks_lib",
+    testonly = True,
+    srcs = ["session_checks.m"],
+    linkopts = ["-ObjC"],
+    deps = [
+        "//App:Support",
+        "//Engine",
+        "//third_party/libldac:ldac",
+    ],
+)
+
+cc_test(
+    name = "session_checks",
+    size = "small",
+    deps = [":session_checks_lib"],
+)

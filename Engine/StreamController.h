@@ -35,6 +35,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Change codec options while streaming (without disconnecting the headphones; closes and reconfigures the stream if needed)
 - (void)updateOptions:(CodecOptions *)options NS_SWIFT_NAME(updateOptions(_:));
 // Desired sample rate (the source track's sample rate or a value fixed by the user); 0 means unspecified
+// A2DPHighestSampleRate selects the highest permitted rate regardless of family.
 @property (nonatomic) double desiredSampleRate;
 
 // Information about the current session (see the A2DPSource properties of the same names)

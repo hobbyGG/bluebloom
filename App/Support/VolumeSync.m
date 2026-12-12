@@ -167,12 +167,27 @@ static int ScalarToVolume(Float32 scalar);
 // The driver refused the mode earlier (see setHardwareMode:): once it takes it, the headphones' amplifier gets the Mac's volume,
 // as when they connect
 - (void)retryHardwareMode {
-    if (!_wantHardwareMode || _hardwareMode || !_synced || _device == kAudioObjectUnknown) return;
+    if (_device == kAudioObjectUnknown) return;
+    if (!_wantHardwareMode) {
+        // A previous switch back to software gain may also have been refused in hog mode.
+        if (_hardwareMode) [self setHardwareMode:NO];
+        return;
+    }
+    if (_hardwareMode || !_synced) return;
     [self setHardwareMode:YES];
     if (!_hardwareMode) return;
     int volume = ScalarToVolume([self scalar]);
+    [self sendVolume:volume];
+}
+
+// If the link disappeared or sync was disabled, software gain must take over.
+- (BOOL)sendVolume:(int)volume {
+    if (!_sendVolumeHandler || !_sendVolumeHandler(volume)) {
+        [self remoteVolumeChanged:-1];
+        return NO;
+    }
     _lastVolume = volume;
-    if (_sendVolumeHandler) _sendVolumeHandler(volume);
+    return YES;
 }
 
 static int ScalarToVolume(Float32 scalar) {
@@ -184,6 +199,7 @@ static int ScalarToVolume(Float32 scalar) {
         // AVRCP channel is gone: fall back to software volume
         _synced = NO;
         _lastVolume = -1;
+        _wantHardwareMode = NO;
         if ([self attach]) [self setHardwareMode:NO];
         return;
     }
@@ -192,9 +208,8 @@ static int ScalarToVolume(Float32 scalar) {
         // Just connected: send the Mac's current volume to the headphones instead of adopting theirs, avoiding a volume jump the moment we switch to hardware volume
         _synced = YES;
         int local = ScalarToVolume([self scalar]);
-        _lastVolume = local;
+        if (![self sendVolume:local]) return;
         [self setHardwareMode:YES];
-        if (_sendVolumeHandler) _sendVolumeHandler(local);
         BBLog(@"Volume sync: headphones were at %d/127, set to %d/127 from the Mac's current volume", volume, local);
         return;
     }
@@ -206,17 +221,16 @@ static int ScalarToVolume(Float32 scalar) {
 }
 
 - (void)localVolumeChanged {
-    if (!_wantHardwareMode || !_synced) return;
-    if (!_hardwareMode) {
+    if (!_wantHardwareMode || !_hardwareMode) {
         [self retryHardwareMode];
         return;
     }
+    if (!_synced) return;
     [self setHardwareMode:YES];
     if (!_hardwareMode) return;
     int volume = ScalarToVolume([self scalar]);
     if (volume == _lastVolume) return;
-    _lastVolume = volume;
-    if (_sendVolumeHandler) _sendVolumeHandler(volume);
+    [self sendVolume:volume];
 }
 
 - (void)stepVolume:(int)direction {

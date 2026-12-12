@@ -77,6 +77,7 @@ NSString *A2DPDeviceIdentity(IOBluetoothDevice *device);
 - (void)updateOptions:(CodecOptions *)options;
 // Desired sample rate (the source track's sample rate or a value fixed by the user); 0 means use the capture source's current sample rate.
 // In virtual device mode the session sets the virtual device's nominal sample rate to the closest value supported by the chosen codec
+// A2DPHighestSampleRate selects the highest permitted rate regardless of family.
 @property (nonatomic) double desiredSampleRate;
 
 // Codecs declared by all headphone endpoints (available only after capabilities are queried)

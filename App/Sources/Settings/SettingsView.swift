@@ -292,7 +292,7 @@ struct AudioPane: View {
                 Text("Format")
             }
             Section {
-                Toggle(isOn: $settings.volumeSync) {
+                Toggle(isOn: Binding(get: { settings.volumeSync }, set: { model.setVolumeSync($0) })) {
                     Text("Sync volume with the headphones")
                     Text("The Mac volume controls the headphone amplifier (absolute volume) instead of attenuating the signal.")
                 }

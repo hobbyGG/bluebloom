@@ -240,6 +240,10 @@ static int BlockCount(uint8_t bit) {
 }
 
 - (id<A2DPEncoder>)encoderForConfiguration:(CodecConfiguration *)configuration outMTU:(uint16_t)outMTU options:(CodecOptions *)options error:(NSString **)error {
+    if (outMTU <= kRTPHeaderBytes) {
+        if (error) *error = [NSString stringWithFormat:@"Media channel MTU %u leaves no RTP payload", outMTU];
+        return nil;
+    }
     NSDictionary *p = configuration.parameters;
     sbc_a2dp_config config = {
         .sample_rate = (int)configuration.sampleRate, .channel_mode = [p[@"mode"] intValue], .block_length = [p[@"blocks"] intValue],

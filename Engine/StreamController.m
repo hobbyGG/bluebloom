@@ -9,6 +9,7 @@
     NSUInteger _generation;
     // Capabilities found by the last session: the UI can still show them between sessions (while waiting to reconnect)
     NSArray<RemoteCodec *> *_lastRemoteCodecs;
+    BOOL _startAfterStop;    // Defer relaunch until the old termination callback has drained the stop completions
     BOOL _connectRequested;   // The next session is an attempt the user asked for (connectNow)
     LinkStatus _outcome;      // How the last attempt ended, shown while waiting for the headphones; LinkStatusStandby when there is nothing to report
     LinkStatus _sessionStatus;  // Last status the current session reported
@@ -45,6 +46,11 @@
 
 - (void)start {
     if (_running) return;
+    if (_session) {
+        _startAfterStop = YES;
+        return;
+    }
+    _startAfterStop = NO;
     _running = YES;
     _outcome = LinkStatusStandby;
     [self launch];
@@ -64,11 +70,15 @@
     [self launch];
 }
 
+- (A2DPSource *)makeSession {
+    return [[A2DPSource alloc] initWithDevice:_device mode:SourceModePlay rate:0 file:nil seconds:0 systemAudio:!_virtualDevice];
+}
+
 - (void)launch {
     if (!_running) return;
     BOOL requested = _connectRequested;
     _connectRequested = NO;
-    A2DPSource *session = [[A2DPSource alloc] initWithDevice:_device mode:SourceModePlay rate:0 file:nil seconds:0 systemAudio:!_virtualDevice];
+    A2DPSource *session = [self makeSession];
     session.useVirtualDevice = _virtualDevice;
     session.waitForLink = !requested;
     session.releaseLingeringLink = !requested && _releaseNextLink;
@@ -117,6 +127,7 @@
         NSArray<dispatch_block_t> *completions = [_stopCompletions copy];
         [_stopCompletions removeAllObjects];
         for (dispatch_block_t completion in completions) completion();
+        if (_startAfterStop && _generation == generation) [self start];
         return;
     }
     if (exitCode == SourceExitHandedToSystem) {
@@ -210,6 +221,7 @@
 }
 
 - (void)stopWithCompletion:(dispatch_block_t)completion {
+    _startAfterStop = NO;
     _connectRequested = NO;
     if (!_running) {
         // Stopping in progress (the session has not ended yet): call back once it ends; if already stopped, call back right away

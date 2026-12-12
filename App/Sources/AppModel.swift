@@ -180,7 +180,7 @@ final class AppModel {
             return
         }
         BBLogMessage("Waiting for Bluetooth authorization (\(CBManager.authorization.rawValue))")
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             _ = IOBluetoothHostController.default()?.powerState
             _ = IOBluetoothDevice.pairedDevices()
             DispatchQueue.main.async { [weak self] in self?.bluetoothDidBecomeReady() }
@@ -363,12 +363,14 @@ final class AppModel {
         }
         BBLogMessage("Disabling")
         stopping = true
+        let stoppingID = ObjectIdentifier(controller)
         controller.stop { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                if self.controller === controller {
+                if let current = self.controller, ObjectIdentifier(current) == stoppingID {
                     self.controller = nil
                     self.remoteControlBlocked = false
+                    self.remoteVolume = -1
                     self.volumeSync.remoteVolumeChanged(-1)
                     self.statusChanged(.stopped, rate: 0, battery: -1)
                 }
@@ -385,7 +387,9 @@ final class AppModel {
     }
 
     func restartController(connect: Bool = false) {
-        stopController { [weak self] in self?.startController(connect: connect) }
+        // Use the same queue as Connect so a click during teardown upgrades a passive restart.
+        stopController()
+        startController(connect: connect)
     }
 
     private func codecOptions(for address: String) -> CodecOptions {
@@ -441,7 +445,7 @@ final class AppModel {
 
     // Connect / Retry: the user asks to connect the current headphones now
     func connectNow() {
-        if let controller { controller.connectNow() } else { startController(connect: true) }
+        if !stopping, let controller { controller.connectNow() } else { startController(connect: true) }
     }
 
     // Nothing is connecting: offer to connect (after a failed attempt, to retry)
@@ -595,6 +599,12 @@ final class AppModel {
     }
 
     // MARK: User actions
+
+    func setVolumeSync(_ enabled: Bool) {
+        settings.volumeSync = enabled
+        // Switch the driver immediately, even if the headphones never send another notification.
+        volumeSync.remoteVolumeChanged(enabled ? Int32(remoteVolume) : -1)
+    }
 
     func setEnabled(_ enabled: Bool) {
         settings.enabled = enabled
@@ -1007,7 +1017,7 @@ final class AppModel {
     var desiredSampleRate: Double {
         switch settings.sampleRateMode {
         case .followSource: return sourceRate
-        case .highest: return 192_000
+        case .highest: return A2DPHighestSampleRate
         case .fixed44100: return 44_100
         case .fixed48000: return 48_000
         case .fixed88200: return 88_200

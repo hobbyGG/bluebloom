@@ -213,6 +213,10 @@ static const size_t kAACInfoOffset = 2;  // Start of the 6-byte codec informatio
 }
 
 - (id<A2DPEncoder>)encoderForConfiguration:(CodecConfiguration *)configuration outMTU:(uint16_t)outMTU options:(CodecOptions *)options error:(NSString **)error {
+    if (outMTU <= kRTPHeaderBytes) {
+        if (error) *error = [NSString stringWithFormat:@"Media channel MTU %u leaves no RTP payload", outMTU];
+        return nil;
+    }
     BOOL vbr = [configuration.parameters[@"vbr"] boolValue];
     int configBitrate = [configuration.parameters[@"bitrate"] intValue];
     int bitrate = configBitrate;
