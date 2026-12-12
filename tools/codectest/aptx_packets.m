@@ -59,6 +59,20 @@ static void TestNegotiation(void) {
     CHECK(![codec sampleRatesInCapability:r2].count);
 }
 
+// Simulate reading a headphone cached by a build that only knew the vendor ID.
+static void TestCachedCapability(void) {
+    RemoteCodec *old = [[RemoteCodec alloc] initWithCodec:nil name:@"D7/AD" sampleRates:@[] element:R1Capability()];
+    NSError *error = nil;
+    NSData *data = [NSKeyedArchiver archivedDataWithRootObject:@[old] requiringSecureCoding:YES error:&error];
+    CHECK(data && !error);
+    if (!data) return;
+    NSArray<RemoteCodec *> *restored = [NSKeyedUnarchiver unarchivedArrayOfObjectsOfClass:RemoteCodec.class fromData:data error:&error];
+    CHECK(!error && restored.count == 1);
+    CHECK([restored.firstObject.codec isEqual:CodecIDAptXAdaptive]);
+    CHECK([restored.firstObject.sampleRates isEqual:@[@48000]]);
+    CHECK([restored.firstObject.element isEqual:R1Capability()]);
+}
+
 static void Noise(uint8_t *pcm, size_t frames, uint32_t *seed) {
     for (size_t i = 0; i < frames * 2; i++) {
         *seed = *seed * 1664525u + 1013904223u;
@@ -122,11 +136,10 @@ static void TestAdaptiveBoundary(void) {
     CHECK(encoder && encoder.framesPerCall == 48 && encoder.bitrateKbps == 270);
     if (!encoder || encoder.framesPerCall != 48) return;
     encoder.rtpSequence = UINT16_MAX;
-    uint8_t pcm[48 * kPCMBytesPerSample];
-    memset(pcm, 0, sizeof(pcm));
+    NSData *silence = [NSMutableData dataWithLength:encoder.framesPerCall * kPCMBytesPerSample];
     for (int ms = 1; ms <= 44; ms++) {
         if (ms == 8) [encoder tickAdaptiveBitrate:0.6 queueDepth:6];
-        NSArray<NSData *> *packets = [encoder encode:pcm error:NULL];
+        NSArray<NSData *> *packets = [encoder encode:silence.bytes error:NULL];
         BOOL due = ms == 19 || ms == 44;
         CHECK(packets && packets.count == (due ? 1 : 0));
         if (!due) continue;
@@ -183,6 +196,7 @@ static void TestResize(CodecID identifier) {
 int main(void) {
     @autoreleasepool {
         TestNegotiation();
+        TestCachedCapability();
         TestAdaptiveBoundary();
         TestVector(NO, 48000, 672, @"c257c08c7c1edc16e14fca2859753aef62c9db697a14c5f12dfe1f4c03d5b80e");
         TestVector(YES, 44100, 837, @"2c2b107cf75182ff21f78946ca5ac5df640584d08456934dd6dc95cc80e704ff");
