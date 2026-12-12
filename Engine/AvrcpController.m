@@ -57,6 +57,9 @@ static size_t AvctpMessageLength(const uint8_t *bytes, size_t available) {
     NSMutableData *_buffer;
     uint8_t _nextLabel;
     NSMutableDictionary<NSNumber *, VendorReply> *_pending;
+    uint8_t _pendingPDU[16];
+    BOOL _volumeInFlight;
+    int _queuedVolume;  // latest slider value while the last command is awaiting a reply, -1 if none
     int _statusNotifyLabel;  // label the headphones used to subscribe to playback status, -1 if not subscribed
     BOOL _capabilitiesAnswered;
     BOOL _closed;
@@ -73,12 +76,15 @@ static const int kCapabilityAttempts = 3;
         _socket = socket;
         _buffer = [NSMutableData data];
         _pending = [NSMutableDictionary dictionary];
+        _queuedVolume = -1;
         _statusNotifyLabel = -1;
         __weak typeof(self) weakSelf = self;
         socket.packetHandler = ^(NSData *data) { [weakSelf received:data]; };
         socket.closedHandler = ^{
             typeof(self) strongSelf = weakSelf;
-            if (strongSelf && strongSelf->_closedHandler) strongSelf->_closedHandler();
+            if (!strongSelf || strongSelf->_closed) return;
+            [strongSelf close];
+            if (strongSelf->_closedHandler) strongSelf->_closedHandler();
         };
     }
     return self;
@@ -128,9 +134,12 @@ static NSData *VendorFrame(uint8_t ctype, uint8_t pdu, const uint8_t *params, si
 // the volume doesn't change on the headphones, so skip any label that still has a reply pending: reusing it would hand
 // this command's response to that reply and drop the subscription.
 - (uint8_t)sendVendor:(uint8_t)ctype pdu:(uint8_t)pdu params:(const uint8_t *)params length:(size_t)length reply:(VendorReply)reply {
+    // At most one capability query, one subscription and one volume write can be pending.
+    if (_closed || _pending.count >= 16) return UINT8_MAX;
     uint8_t label = _nextLabel;
     for (int i = 0; i < 16 && _pending[@(label)]; i++) label = (uint8_t)((label + 1) & 0x0F);
     _nextLabel = (uint8_t)((label + 1) & 0x0F);
+    _pendingPDU[label] = pdu;
     if (reply) _pending[@(label)] = [reply copy];
     [self sendLabel:label type:kAvctpCommand frame:VendorFrame(ctype, pdu, params, length)];
     return label;
@@ -153,6 +162,7 @@ static NSData *VendorFrame(uint8_t ctype, uint8_t pdu, const uint8_t *params, si
     if (response) {
         if (opcode != kOpVendorDependent || length < 13) return;
         VendorReply reply = _pending[@(label)];
+        if (!reply || bytes[9] != _pendingPDU[label]) return;
         // A notification's INTERIM is followed by a CHANGED on the same label; keep the callback
         if (ctype != kCtypeInterim) [_pending removeObjectForKey:@(label)];
         if (reply) reply(ctype, bytes + 13, length - 13);
@@ -180,7 +190,7 @@ static NSData *VendorFrame(uint8_t ctype, uint8_t pdu, const uint8_t *params, si
             break;
         }
         case kOpVendorDependent:
-            if (length >= 13) [self handleVendorCommand:bytes[10] label:label params:bytes + 13 length:length - 13];
+            if (length >= 13) [self handleVendorCommand:bytes[9] label:label params:bytes + 13 length:length - 13];
             break;
         default: {
             NSMutableData *frame = [NSMutableData dataWithBytes:bytes + 3 length:length - 3];
@@ -261,8 +271,11 @@ static NSData *VendorFrame(uint8_t ctype, uint8_t pdu, const uint8_t *params, si
 }
 
 - (void)queryCapabilities:(int)attempt {
+    __weak typeof(self) weakSelf = self;
     uint8_t capability = kCapabilityEventsSupported;
     uint8_t label = [self sendVendor:kCtypeStatus pdu:kPduGetCapabilities params:&capability length:1 reply:^(uint8_t ctype, const uint8_t *params, size_t length) {
+        typeof(self) self = weakSelf;
+        if (!self) return;
         self->_capabilitiesAnswered = YES;
         if (ctype != kCtypeStable || length < 2 || params[0] != kCapabilityEventsSupported) {
             [self log:[NSString stringWithFormat:@"AVRCP: querying headphones capabilities failed (response 0x%X)", ctype]];
@@ -274,7 +287,6 @@ static NSData *VendorFrame(uint8_t ctype, uint8_t pdu, const uint8_t *params, si
         [self log:self->_absoluteVolumeSupported ? @"AVRCP: headphones support absolute volume, starting volume sync" : @"AVRCP: headphones do not support absolute volume"];
         if (self->_absoluteVolumeSupported) [self registerVolume];
     }];
-    __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kCapabilityRetrySeconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf || strongSelf->_closed || strongSelf->_capabilitiesAnswered) return;
@@ -289,8 +301,11 @@ static NSData *VendorFrame(uint8_t ctype, uint8_t pdu, const uint8_t *params, si
 }
 
 - (void)registerVolume {
+    __weak typeof(self) weakSelf = self;
     uint8_t params[5] = { kEventVolumeChanged };  // the last 4 bytes are the playback interval, unused for the volume event
     [self sendVendor:kCtypeNotify pdu:kPduRegisterNotification params:params length:sizeof(params) reply:^(uint8_t ctype, const uint8_t *reply, size_t length) {
+        typeof(self) self = weakSelf;
+        if (!self) return;
         if ((ctype == kCtypeInterim || ctype == kCtypeChanged) && length >= 2 && reply[0] == kEventVolumeChanged) {
             if (self->_volumeHandler) self->_volumeHandler(reply[1] & 0x7F);
             if (ctype == kCtypeChanged) [self registerVolume];
@@ -300,16 +315,46 @@ static NSData *VendorFrame(uint8_t ctype, uint8_t pdu, const uint8_t *params, si
     }];
 }
 
+- (void)finishVolumeWrite {
+    _volumeInFlight = NO;
+    if (_queuedVolume >= 0) {
+        int latest = _queuedVolume;
+        _queuedVolume = -1;
+        [self setAbsoluteVolume:latest];
+    }
+}
+
 - (void)setAbsoluteVolume:(int)volume {
-    if (!_absoluteVolumeSupported) return;
+    if (_closed || !_absoluteVolumeSupported) return;
     uint8_t value = (uint8_t)MAX(0, MIN(127, volume));
-    [self sendVendor:kCtypeControl pdu:kPduSetAbsoluteVolume params:&value length:1 reply:^(uint8_t ctype, const uint8_t *params, size_t length) {
-        if (ctype != kCtypeAccepted) [self log:[NSString stringWithFormat:@"AVRCP: set volume rejected (response 0x%X)", ctype]];
+    // A slider can produce more than 16 writes before the first response. Coalesce instead
+    // of reusing a transaction label that belongs to the long-lived volume subscription.
+    if (_volumeInFlight) {
+        _queuedVolume = value;
+        return;
+    }
+    _volumeInFlight = YES;
+    __weak typeof(self) weakSelf = self;
+    uint8_t label = [self sendVendor:kCtypeControl pdu:kPduSetAbsoluteVolume params:&value length:1 reply:^(uint8_t ctype, const uint8_t *params, size_t length) {
+        if (ctype == kCtypeInterim) return;
+        if (ctype != kCtypeAccepted) [weakSelf log:[NSString stringWithFormat:@"AVRCP: set volume rejected (response 0x%X)", ctype]];
+        [weakSelf finishVolumeWrite];
     }];
+    // A lost reply must not block future writes. Match the block too, since labels wrap.
+    VendorReply sent = _pending[@(label)];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        typeof(self) self = weakSelf;
+        if (!self || self->_closed || self->_pending[@(label)] != sent) return;
+        [self->_pending removeObjectForKey:@(label)];
+        [self finishVolumeWrite];
+    });
 }
 
 - (void)close {
     _closed = YES;
+    _absoluteVolumeSupported = NO;
+    [_pending removeAllObjects];
+    _socket.packetHandler = nil;
     _socket.closedHandler = nil;
     [_socket close];
 }

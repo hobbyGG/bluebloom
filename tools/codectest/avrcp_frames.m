@@ -478,6 +478,40 @@ static int TestVolume(void) {
     return failures;
 }
 
+// A held volume key can generate a burst while the headphones are slow to reply.
+static int TestVolumeBurst(void) {
+    int failures = 0;
+    __weak AvrcpController *released;
+    @autoreleasepool {
+        Headphones *h = [Headphones new];
+        released = h.controller;
+        [h.controller start];
+        Message *query = [h read];
+        [h write:Vendor(query.label, YES, kCtStable, kGetCapabilities, BYTES(3, 1, kEventVolume))];
+        Message *subscription = [h read];
+        [h write:Vendor(subscription.label, YES, kCtInterim, kRegisterNotification, BYTES(kEventVolume, 40))];
+        [h spin:kQuietSeconds];
+        for (int i = 1; i <= 32; i++) [h.controller setAbsoluteVolume:i];
+        Message *first = [h read];
+        EXPECT(first.pdu == kSetAbsoluteVolume && first.label != subscription.label && ![h readWithin:kQuietSeconds],
+               @"volume burst keeps only one outstanding write");
+        [h write:Vendor(first.label, YES, kCtAccepted, kSetAbsoluteVolume, first.params)];
+        Message *last = [h read];
+        EXPECT(last.pdu == kSetAbsoluteVolume && [last.params isEqualToData:BYTES(32)], @"last volume wins after acknowledgement");
+        [h.controller setAbsoluteVolume:77];
+        Message *retry = [h readWithin:1.8];
+        EXPECT(retry.pdu == kSetAbsoluteVolume && [retry.params isEqualToData:BYTES(77)], @"lost acknowledgement does not block later writes");
+        [h write:Vendor(subscription.label, YES, kCtAccepted, kSetAbsoluteVolume, BYTES(60))];
+        [h write:Vendor(subscription.label, YES, kCtChanged, kRegisterNotification, BYTES(kEventVolume, 66))];
+        Message *renewal = [h read];
+        EXPECT(h.volumes.lastObject.intValue == 66 && renewal.pdu == kRegisterNotification,
+               @"a burst and a mismatched response cannot displace the volume subscription");
+        [h.controller close];
+    }
+    EXPECT(released == nil, @"closing the controller releases pending subscriptions and timers");
+    return failures;
+}
+
 static int TestCapabilityRetry(void) {
     printf("Capability query retry\n");
     int failures = 0;
@@ -568,6 +602,7 @@ int main(void) {
         failures += TestTargetCommands();
         failures += TestPlaybackStatus();
         failures += TestVolume();
+        failures += TestVolumeBurst();
         failures += TestCapabilityRetry();
         failures += TestFraming();
         printf("%s: %d failure%s, %.1f s\n", failures ? "FAILED" : "ALL PASSED", failures, failures == 1 ? "" : "s", Now() - began);
