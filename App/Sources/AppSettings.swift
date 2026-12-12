@@ -117,7 +117,8 @@ final class AppSettings {
             SettingsKey.autoSwitchOutput: true,
             SettingsKey.volumeSync: true,
             SettingsKey.menuBarStyle: MenuBarStyle.icon.rawValue,
-            SettingsKey.checkForUpdatesAutomatically: true,
+            // Personal dev builds are updated from the local branch. Keep any explicit user preference.
+            SettingsKey.checkForUpdatesAutomatically: (Bundle.main.infoDictionary?["BBBuildKind"] as? String) != "dev",
         ])
         enabled = defaults.bool(forKey: SettingsKey.enabled)
         activeDevice = defaults.string(forKey: SettingsKey.activeDevice)
