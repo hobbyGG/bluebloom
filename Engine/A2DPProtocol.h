@@ -47,6 +47,8 @@ static const uint32_t kAptxVendorID = 0x0000004F;
 static const uint16_t kAptxCodecID = 0x0001;
 static const uint32_t kAptxHDVendorID = 0x000000D7;
 static const uint16_t kAptxHDCodecID = 0x0024;
+static const uint32_t kAptxAdaptiveVendorID = 0x000000D7;
+static const uint16_t kAptxAdaptiveCodecID = 0x00AD;
 enum {
     kAptxChannelMono = 0x1,
     kAptxChannelStereo = 0x2,

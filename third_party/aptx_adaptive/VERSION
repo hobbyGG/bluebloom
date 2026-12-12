@@ -1,0 +1,11 @@
+aptx-adaptive-linux f21ecec771c5b415b959c67e93aa5ed9f91ab7c7 (2026-11-17)
+https://github.com/AKS-Logic/aptx-adaptive-linux/tree/f21ecec771c5b415b959c67e93aa5ed9f91ab7c7/crates/aptx-adaptive
+
+src/ is the standalone Rust R1/R2 encoder. tables.rs is bundled_tables.rs.
+The original DSP sources are unchanged. No PipeWire, vendor binaries or Cargo
+build script are used. The test vectors for the upstream Rust unit tests
+remain in the upstream repository under tests/vectors.
+The encoder and host RTP transport also derive from thea's aptx-linux:
+https://github.com/theacrat/aptx-linux/tree/a30bbd8120f716312c082098a800e64a78e5fd87
+
+The C bridge and Bazel integration are local to Blue Bloom.

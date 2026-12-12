@@ -141,7 +141,7 @@ struct CodecsPane: View {
                     .foregroundStyle(.secondary)
             }
             // One section per codec that declares bitrate tiers (LDAC and codec plugins); tiers and descriptions are generated from the codec's own declaration
-            ForEach(A2DPCodec.allCodecs().filter { !$0.presets.isEmpty }, id: \.identifier) { codec in
+            ForEach(A2DPCodec.allCodecs().filter { $0.presets.count > 1 }, id: \.identifier) { codec in
                 let presets = codec.presets
                 Section {
                     Picker(selection: Binding(get: { settings.preset(for: codec)?.identifier ?? codec.defaultPresetID },
@@ -338,7 +338,7 @@ struct DeviceSettingsSection: View {
 
     var body: some View {
         let record = model.devices.record(device.address)
-        let supported = model.settings.codecPriority.filter(Set(record.codecs.compactMap(\.codec)).contains)
+        let supported = model.settings.codecPriority.filter(record.supportedCodecs.contains)
         Section {
             Picker(selection: Binding(get: { record.mode }, set: { model.setMode($0, for: device.address) })) {
                 Text("Automatic").tag(DeviceMode.automatic)
@@ -356,14 +356,14 @@ struct DeviceSettingsSection: View {
                 Text("Preferred codec")
             }
             .disabled(supported.isEmpty)
-            // Records are re-identified against the current registry when read (RemoteCodec): implemented codecs show a badge, the rest show the codec ID (e.g. D7/AD)
-            let unsupported = record.codecs.filter { $0.codec == nil }.map(\.name)
+            // Show unsupported endpoints by name, including known codecs with no usable sample rate.
+            let unsupported = record.codecs.filter { $0.codec == nil || $0.sampleRates.isEmpty }.map(\.name)
             LabeledContent {
                 if record.codecs.isEmpty {
                     Text("Detected on first connection").foregroundStyle(.secondary)
                 } else {
                     HStack(spacing: 4) {
-                        ForEach(record.codecs.compactMap(\.codec), id: \.self) { codec in
+                        ForEach(supported, id: \.self) { codec in
                             CodecBadge(codec: codec, compact: true)
                         }
                         ForEach(unsupported, id: \.self) { name in

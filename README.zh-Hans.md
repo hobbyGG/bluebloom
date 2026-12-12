@@ -10,6 +10,8 @@
 
 Blue Bloom 是一款菜单栏 app，用耳机支持的最好编码把 Mac 的声音推到蓝牙耳机：**LDAC、aptX HD、aptX、AAC 或 SBC**。macOS 自己只会用 AAC 或 SBC。
 
+> 本机 `dev` 分支另含实验性的 aptX Adaptive 立体声 HQ 支持。编码器使用 Rust 编译，已在 rustc 1.97.1 上验证。详见[本机开发说明](docs/dev.md)。
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dark.png">

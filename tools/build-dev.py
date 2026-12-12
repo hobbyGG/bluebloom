@@ -16,6 +16,7 @@ BIN = ROOT / "bazel-bin"
 FLAGS = ["--lockfile_mode=off", "--macos_sdk_version=26.5"]
 CLANG = ["clang", "-arch", "arm64", "-isysroot", SDK, "-mmacosx-version-min=" + MIN_OS]
 ENGINE = [BIN / name for name in (
+    "third_party/aptx_adaptive/libaptx_adaptive.a",
     "Engine/libEngine.a", "third_party/libfreeaptx/libfreeaptx.a", "third_party/libldac/libldac.a",
     "third_party/sbc/libsbc.a", "third_party/sbc/libsbc_encoder.a")]
 FRAMEWORKS = "-framework Foundation -framework IOBluetooth -framework AVFoundation -framework CoreAudio -framework AudioToolbox -framework CoreWLAN".split()
@@ -121,7 +122,7 @@ def build(tmp, stamp):
 
 
 def test(tmp, cli, helper):
-    tests = ["//tools/codectest:" + name for name in ("avrcp_frames", "session_checks", "streamer_pacing")]
+    tests = ["//tools/codectest:" + name for name in ("aptx_packets", "avrcp_frames", "session_checks", "streamer_pacing")]
     run("bazel", "test", *FLAGS, "--test_output=errors", *tests)
     run(*CLANG, "-O2", "-I.", "Helper/awdl_helper_test.c", BIN / "Helper/libmanaged_interfaces.a", "-o", tmp / "helper_test")
     run(tmp / "helper_test", helper)
@@ -168,7 +169,8 @@ def main():
     targets = ["//Engine", "//App:Support", "//Driver:BlueBloomDeviceLib", "//Helper:awdl_helper_lib",
                "//Helper:managed_interfaces", "//CLI:main", "//App:third_party_notices",
                "//third_party/libfreeaptx:freeaptx", "//third_party/libldac:ldac",
-               "//third_party/sbc:sbc", "//third_party/sbc:sbc_encoder"]
+               "//third_party/sbc:sbc", "//third_party/sbc:sbc_encoder",
+               "//third_party/aptx_adaptive:encoder_archive"]
     if args.test:
         targets.extend("//tools/codectest:" + name for name in CODEC_TESTS)
     run("bazel", "build", *FLAGS, *targets)

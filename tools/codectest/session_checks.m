@@ -85,14 +85,39 @@ static void TestSignalPayload(void) {
     CHECK(source.headsetDelayMs == 200);
 }
 
-static id Endpoint(uint8_t mask) {
+static id FullEndpoint(CodecID identifier) {
     id endpoint = [NSClassFromString(@"SinkEndpoint") new];
-    A2DPCodec *codec = [A2DPCodec codecWithID:CodecIDLDAC];
-    NSMutableData *element = [codec.fullCapabilityElement mutableCopy];
-    ((uint8_t *)element.mutableBytes)[8] = mask;
+    A2DPCodec *codec = [A2DPCodec codecWithID:identifier];
     [endpoint setValue:codec forKey:@"codec"];
+    [endpoint setValue:codec.fullCapabilityElement forKey:@"codecElement"];
+    return endpoint;
+}
+
+static id Endpoint(uint8_t mask) {
+    id endpoint = FullEndpoint(CodecIDLDAC);
+    NSMutableData *element = [[endpoint valueForKey:@"codecElement"] mutableCopy];
+    ((uint8_t *)element.mutableBytes)[8] = mask;
     [endpoint setValue:element forKey:@"codecElement"];
     return endpoint;
+}
+
+static void TestAdaptiveChoice(void) {
+    OfflineSource *source = Source();
+    id adaptive = FullEndpoint(CodecIDAptXAdaptive), hd = FullEndpoint(CodecIDAptXHD);
+    id ldac = FullEndpoint(CodecIDLDAC);
+    [source setValue:@[hd, adaptive, ldac] forKey:@"endpoints"];
+    CHECK([[source chooseCodec] valueForKey:@"endpoint"] == ldac);
+    [source setValue:@[hd, adaptive] forKey:@"endpoints"];
+    CHECK([[source chooseCodec] valueForKey:@"endpoint"] == adaptive);
+    source.options.preferredCodec = CodecIDAptXHD;
+    CHECK([[source chooseCodec] valueForKey:@"endpoint"] == hd);
+    source.options.preferredCodec = CodecIDAptXAdaptive;
+    NSMutableDictionary *failed = [source valueForKey:@"failedCodecs"];
+    failed[CodecIDAptXAdaptive] = @(CodecFallbackRejected);
+    id choice = [source chooseCodec];
+    CHECK([choice valueForKey:@"endpoint"] == hd);
+    CHECK([[choice valueForKey:@"fallbackCodec"] isEqual:CodecIDAptXAdaptive]);
+    CHECK([[choice valueForKey:@"fallbackReason"] integerValue] == CodecFallbackRejected);
 }
 
 static double Choose(NSArray *endpoints, double desired, double ceiling) {
@@ -184,6 +209,7 @@ int main(void) {
         TestSignal(YES);
         TestSignalPayload();
         TestRates();
+        TestAdaptiveChoice();
         TestMTU();
         TestVolume();
     }

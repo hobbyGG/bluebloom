@@ -51,8 +51,8 @@ enum Snapshot {
         }
         var records: [String: DeviceRecord] = [:]
         // Include a codec not implemented here (shown as its codec ID)
-        let unsupported = RemoteCodec(codec: nil, name: "D7/AD", sampleRates: [], element: Data())
-        records[devices[0].address] = DeviceRecord(mode: .automatic, preferredCodec: nil, codecs: remote([.aptXHD, .aptX, .aac, .sbc]) + [unsupported])
+        let unsupported = RemoteCodec(codec: nil, name: "53A/4C35", sampleRates: [], element: Data())
+        records[devices[0].address] = DeviceRecord(mode: .automatic, preferredCodec: nil, codecs: remote([.aptXAdaptive, .aptXHD, .aptX, .aac, .sbc]) + [unsupported])
         records[devices[1].address] = DeviceRecord(mode: .automatic, preferredCodec: .ldac, codecs: remote([.ldac, .aac, .sbc]))
         records[devices[2].address] = DeviceRecord(mode: .system, preferredCodec: nil, codecs: remote([.aac, .sbc]))
         model.devices.loadPreview(devices: devices, records: records)
@@ -69,8 +69,15 @@ enum Snapshot {
         model.loadPreview(status: .streaming, configuration: ldac, battery: 80, history: history, driver: .current)
         render(MenuContentView(), model: model, name: "\(language)-menu-ldac", directory: directory)
 
-        // Scene 2: aptX, the higher codec unused because of the sample rate
+        // Scene 2: the longest codec badge and a full set of headphone codecs
         model.settings.activeDevice = devices[0].address
+        if let codec = A2DPCodec.codec(id: .aptXAdaptive),
+           let adaptive = codec.configuration(forCapability: codec.fullCapabilityElement, sampleRate: 48000, options: CodecOptions()) {
+            model.loadPreview(status: .streaming, configuration: adaptive, battery: 75, history: history.map { $0 * 0.45 }, driver: .current)
+            render(MenuContentView(), model: model, name: "\(language)-menu-aptx-adaptive", directory: directory)
+        }
+
+        // aptX, the higher codec unused because of the sample rate
         let aptx = CodecConfiguration(codec: .aptX, element: Data(), sampleRate: 44_100, bitsPerSample: 16, nominalKbps: 352.8,
                                       summary: "", parameters: nil)
         model.loadPreview(status: .streaming, configuration: aptx, battery: 35, history: history.map { $0 * 0.39 }, driver: .current,
@@ -148,7 +155,7 @@ enum Snapshot {
             ids.map { RemoteCodec(codec: $0, name: CodecInfo.of($0).name, sampleRates: [44100, 48000], element: Data()) }
         }
         model.devices.loadPreview(devices: devices, records: [
-            devices[0].address: DeviceRecord(mode: .automatic, preferredCodec: nil, codecs: remote([.aptXHD, .aptX, .aac, .sbc])),
+            devices[0].address: DeviceRecord(mode: .automatic, preferredCodec: nil, codecs: remote([.aptXAdaptive, .aptXHD, .aptX, .aac, .sbc])),
             devices[1].address: DeviceRecord(mode: .automatic, preferredCodec: .ldac, codecs: remote([.ldac, .aac, .sbc])),
         ])
         model.settings.activeDevice = devices[1].address

@@ -10,6 +10,8 @@
 
 Blue Bloom is a menu bar app that streams your Mac's audio to Bluetooth headphones with the best codec they support: **LDAC, aptX HD, aptX, AAC or SBC**. On its own, macOS only uses AAC or SBC.
 
+> The local `dev` branch also supports experimental aptX Adaptive stereo HQ. It builds the encoder with Rust (tested with rustc 1.97.1). See the [local build guide](docs/dev.md).
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dark.png">

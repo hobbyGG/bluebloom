@@ -848,11 +848,10 @@ static void CheckCongestion(Scenario *s, double congestAt, double releaseAt, dou
     [s check:[s dropsFrom:0 to:congestAt] == 0 format:@"no bitrate drop before congestion"];
     NSUInteger healthyDepths = [s depthsFrom:0 to:congestAt atLeast:3 firstAt:NULL];
     [s check:healthyDepths == 0 format:@"no queue depth >= 3 before congestion (%lu)", (unsigned long)healthyDepths];
-    double firstDepth3 = -1, firstDepth6 = -1;
+    double firstDepth3 = -1;
     [s depthsFrom:congestAt to:releaseAt atLeast:3 firstAt:&firstDepth3];
-    [s depthsFrom:congestAt to:releaseAt atLeast:6 firstAt:&firstDepth6];
     [s check:firstDepth3 >= 0 && firstDepth3 - congestAt <= 1.0
-      format:@"congestion shows as depth >= 3 within 1 s (after %.2f s; depth >= 6 after %.2f s)", firstDepth3 - congestAt, firstDepth6 - congestAt];
+      format:@"congestion shows as depth >= 3 within 1 s (after %.2f s)", firstDepth3 - congestAt];
     double low = [s minKbpsFrom:congestAt to:releaseAt];
     double lowAt = [s firstTimeFrom:congestAt kbpsAtLeast:0 atMost:lowKbps];
     [s check:low <= lowKbps && lowAt >= 0 && lowAt - congestAt <= 2.0
@@ -1679,7 +1678,16 @@ int main(void) {
         Scenario *throttled = [Scenario capture:@"ldac-48k-2400-airdrop" codec:CodecIDLDAC rate:48000 chunk:2400 seconds:13 link:airdrop];
         throttled.verify = ^(Scenario *s) { CheckThrottled(s, throttleAt, throttleUntil); };
         throttled.stallLimitMs = 25;
-        NSArray<Scenario *> *group2 = @[ldac, sbc, file, catchUp, throttled];
+        // aptX Adaptive R2 changes the duration of a 656-byte payload without replacing its encoder.
+        NSArray *adaptiveLink = @[@[@0, @(kHealthyKbps)], @[@(congestAt), @250], @[@(releaseAt), @(kHealthyKbps)]];
+        Scenario *adaptive = [Scenario capture:@"aptx-adaptive-48k-congested" codec:CodecIDAptXAdaptive rate:48000
+                                         chunk:2400 seconds:34 link:adaptiveLink];
+        adaptive.verify = ^(Scenario *s) {
+            CheckCongestion(s, congestAt, releaseAt, 204, 270);
+            [s check:s.captureDropped == 0 format:@"no capture frames dropped (%llu)", s.captureDropped];
+        };
+        adaptive.stallLimitMs = 25;
+        NSArray<Scenario *> *group2 = @[ldac, sbc, file, catchUp, throttled, adaptive];
 
         for (NSArray<Scenario *> *group in @[group1, group2]) {
             printf("Running %s scenarios (%.1f s)...\n", group == group1 ? "healthy-link and blocked-link" : "congestion, catch-up and file playback",

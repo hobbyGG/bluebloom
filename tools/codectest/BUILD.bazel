@@ -163,3 +163,18 @@ cc_test(
     size = "small",
     deps = [":session_checks_lib"],
 )
+
+# Host-mode aptX Adaptive R1/R2 vectors and aptX / aptX HD parity across MTU changes.
+objc_library(
+    name = "aptx_packets_lib",
+    testonly = True,
+    srcs = ["aptx_packets.m"],
+    linkopts = ["-ObjC"],
+    deps = ["//Engine"],
+)
+
+cc_test(
+    name = "aptx_packets",
+    size = "small",
+    deps = [":aptx_packets_lib"],
+)

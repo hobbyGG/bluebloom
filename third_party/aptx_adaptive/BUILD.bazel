@@ -1,0 +1,27 @@
+load("@rules_cc//cc:cc_import.bzl", "cc_import")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+exports_files(["LICENSE", "VERSION"])
+
+# The encoder is pure Rust. Use the host compiler directly, without Cargo, a registry or a vendor SDK.
+genrule(
+    name = "encoder_archive",
+    srcs = glob(["src/**/*.rs"]) + ["bridge.rs", "tables.rs"],
+    outs = ["libaptx_adaptive.a"],
+    cmd = "$(location build.sh) $(location src/lib.rs) $(location bridge.rs) $(location tables.rs) $@",
+    local = True,
+    tools = ["build.sh"],
+)
+
+cc_import(
+    name = "encoder",
+    static_library = ":libaptx_adaptive.a",
+)
+
+cc_library(
+    name = "aptx_adaptive",
+    hdrs = ["bb_aptx_adaptive.h"],
+    includes = ["."],
+    visibility = ["//visibility:public"],
+    deps = [":encoder"],
+)

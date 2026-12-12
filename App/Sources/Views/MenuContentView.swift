@@ -556,7 +556,7 @@ struct StreamFormatMenu: View {
     private var bitrateSummary: String? {
         let settings = model.settings
         let context = QualityContext(rate: configuration.sampleRate, maxKbps: model.activeRecord?.maxKbps[configuration.codec.rawValue] ?? 0)
-        if let codec = A2DPCodec.codec(id: configuration.codec), let preset = settings.preset(for: codec) {
+        if let codec = A2DPCodec.codec(id: configuration.codec), codec.presets.count > 1, let preset = settings.preset(for: codec) {
             return preset.shortTitle(context)
         }
         switch configuration.codec {
@@ -598,7 +598,7 @@ struct BitrateChoices: View {
 
     var body: some View {
         let context = QualityContext(rate: model.configuration?.sampleRate ?? 0, maxKbps: model.activeRecord?.maxKbps[codec.rawValue] ?? 0)
-        if let declared = A2DPCodec.codec(id: codec), !declared.presets.isEmpty {
+        if let declared = A2DPCodec.codec(id: codec), declared.presets.count > 1 {
             QualityChoices(codec: declared, context: context)
         } else if codec == .aac {
             AACChoices()
@@ -806,8 +806,7 @@ struct DeviceRow: View {
     }
 
     private func chips(_ record: DeviceRecord) -> [CodecID] {
-        let supported = Set(record.codecs.compactMap(\.codec))
-        return model.settings.codecPriority.filter(supported.contains)
+        model.settings.codecPriority.filter(record.supportedCodecs.contains)
     }
 
     private func subtitle(record: DeviceRecord, active: Bool) -> String {
@@ -830,7 +829,7 @@ struct DeviceMenu: View {
         } label: {
             Text("Connection")
         }
-        let supported = model.settings.codecPriority.filter(Set(record.codecs.compactMap(\.codec)).contains)
+        let supported = model.settings.codecPriority.filter(record.supportedCodecs.contains)
         Picker(selection: Binding(get: { record.preferredCodec }, set: { model.setPreferredCodec($0, for: address) })) {
             Text("Automatic").tag(CodecID?.none)
             ForEach(supported, id: \.self) { codec in

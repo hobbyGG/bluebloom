@@ -1,4 +1,4 @@
-// A2DPCodec: common interface for A2DP codecs. One subclass per codec (built-in SBC, AAC, aptX, aptX HD, LDAC; codec plugins can
+// A2DPCodec: common interface for A2DP codecs. One subclass per codec (built-in SBC, AAC, aptX, aptX HD, aptX Adaptive, LDAC; codec plugins can
 // also be linked in), responsible for: recognizing the codec information element declared by a headphone endpoint, listing the
 // sample rates it supports, building the configuration for SET_CONFIGURATION from the sample rate and user options, and creating
 // the encoder once the media channel is open (MTU known). The encoder turns PCM into complete media packets that can be written
@@ -15,6 +15,7 @@ extern CodecID const CodecIDSBC NS_SWIFT_NAME(sbc);           // @"sbc"
 extern CodecID const CodecIDAAC NS_SWIFT_NAME(aac);           // @"aac"
 extern CodecID const CodecIDAptX NS_SWIFT_NAME(aptX);          // @"aptx"
 extern CodecID const CodecIDAptXHD NS_SWIFT_NAME(aptXHD);        // @"aptx-hd"
+extern CodecID const CodecIDAptXAdaptive NS_SWIFT_NAME(aptXAdaptive);  // @"aptx-adaptive"
 extern CodecID const CodecIDLDAC NS_SWIFT_NAME(ldac);          // @"ldac"
 
 // Bitrate tier: declared by the codec itself; the Settings page, menu and CLI list tiers from it. Adaptive tiers move between minimumKbps and the cap according to the link
@@ -73,7 +74,7 @@ extern CodecID const CodecIDLDAC NS_SWIFT_NAME(ldac);          // @"ldac"
 // One codec declared by the headphones (one Sink endpoint), for UI display and caching. When read from the cache it is re-recognized against the current registry (a codec plugin takes effect as soon as it is built in)
 @interface RemoteCodec : NSObject <NSSecureCoding>
 @property (nonatomic, readonly, nullable) CodecID codec;  // Implemented codec; nil if not implemented
-@property (nonatomic, readonly) NSString *name;         // Display name; the codec ID for unimplemented codecs (e.g. D7/AD)
+@property (nonatomic, readonly) NSString *name;         // Display name; the codec ID for unimplemented codecs (e.g. 53A/4C35)
 @property (nonatomic, readonly) NSArray<NSNumber *> *sampleRates;  // Sample rates we can stream
 @property (nonatomic, readonly) NSData *element;
 - (instancetype)initWithCodec:(nullable CodecID)codec name:(NSString *)name sampleRates:(NSArray<NSNumber *> *)rates element:(NSData *)element;
@@ -123,7 +124,7 @@ extern CodecID const CodecIDLDAC NS_SWIFT_NAME(ldac);          // @"ldac"
 + (nullable A2DPCodec *)codecForElement:(NSData *)element NS_SWIFT_NAME(codec(element:));
 // For logs: describe any codec information element (including unimplemented vendor codecs)
 + (NSString *)describeElement:(NSData *)element;
-// Display name of a codec information element: implemented codecs use their own name, others the codec ID (hex; vendor codecs e.g. D7/AD)
+// Display name of a codec information element: implemented codecs use their own name, others the codec ID (hex; vendor codecs e.g. 53A/4C35)
 + (NSString *)nameForElement:(NSData *)element;
 + (RemoteCodec *)remoteCodecForElement:(NSData *)element;
 

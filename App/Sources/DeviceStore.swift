@@ -45,6 +45,11 @@ struct DeviceRecord {
     // Highest bitrate per codec discovered at runtime (kbps, keyed by CodecID): the headphones can't take more (see A2DPEncoder mediaStalled)
     var maxKbps: [String: Double] = [:]
     var lastSeen: Date?
+
+    // A recognized codec can still advertise only modes that we cannot stream.
+    var supportedCodecs: Set<CodecID> {
+        Set(codecs.filter { !$0.sampleRates.isEmpty }.compactMap(\.codec))
+    }
 }
 
 @MainActor

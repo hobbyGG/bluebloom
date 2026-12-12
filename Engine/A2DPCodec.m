@@ -9,6 +9,7 @@ CodecID const CodecIDSBC = @"sbc";
 CodecID const CodecIDAAC = @"aac";
 CodecID const CodecIDAptX = @"aptx";
 CodecID const CodecIDAptXHD = @"aptx-hd";
+CodecID const CodecIDAptXAdaptive = @"aptx-adaptive";
 CodecID const CodecIDLDAC = @"ldac";
 
 uint32_t A2DPReadLE32(const uint8_t *p) {
@@ -265,7 +266,7 @@ static NSMutableArray<Class> *gCodecClasses;
 }
 
 // Implemented codecs use their own name; others get only the codec ID (hex, no zero padding): "vendor ID/codec ID" for vendor
-// codecs, e.g. D7/AD, the type byte for other codec types. Unknown codecs are not given names
+// codecs, e.g. 53A/4C35, the type byte for other codec types. Unknown codecs are not given names
 + (NSString *)nameForElement:(NSData *)element {
     const uint8_t *info = element.bytes;
     if (element.length < 2) return @"?";
