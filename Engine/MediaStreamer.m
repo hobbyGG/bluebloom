@@ -451,7 +451,15 @@ static void *MediaThreadMain(void *context) {
 
 - (BOOL)applyOutMTU:(uint16_t)outMTU {
     pthread_mutex_lock(&_lock);
+    size_t previous = _encoder.framesPerCall;
     BOOL applied = [_encoder respondsToSelector:@selector(applyOutMTU:)] && [_encoder applyOutMTU:outMTU];
+    if (applied && previous != _encoder.framesPerCall) {
+        // aptX and aptX HD change their PCM block size with the MTU. Keep already encoded packets.
+        _pcm.length = _encoder.framesPerCall * kPCMBytesPerSample;
+        _framesSincePacket = 0;
+        _framesPerPacket = 0;
+        [self resetPacing];
+    }
     pthread_mutex_unlock(&_lock);
     return applied;
 }

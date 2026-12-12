@@ -50,13 +50,19 @@ static uint8_t AptxFrequencyBit(double rate) {
         _rate = rate;
         _frameBytes = hd ? kAptxHDFrameBytes : kAptxFrameBytes;
         _payloadOffset = hd ? kRTPHeaderBytes : 0;
-        if (outMTU < _payloadOffset + _frameBytes) return nil;
+        if (![self applyOutMTU:outMTU]) return nil;
         _aptx = aptx_init(hd ? 1 : 0);
         if (!_aptx) return nil;
-        _aptxFrames = (outMTU - _payloadOffset) / _frameBytes;
-        _framesPerCall = _aptxFrames * kSamplesPerAptxFrame;
     }
     return self;
+}
+
+// Changing the packet boundary must preserve libfreeaptx's predictor and eight-frame parity cycle.
+- (BOOL)applyOutMTU:(uint16_t)outMTU {
+    if (outMTU < _payloadOffset + _frameBytes) return NO;
+    _aptxFrames = (outMTU - _payloadOffset) / _frameBytes;
+    _framesPerCall = _aptxFrames * kSamplesPerAptxFrame;
+    return YES;
 }
 
 - (void)dealloc {
