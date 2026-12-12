@@ -80,9 +80,11 @@ static int find_delay(const double *ref, const int16_t *dec, int stride, size_t 
     return best;
 }
 
-// SNR (dB) over [0.5 s, 9.5 s], aligned by delay d. The reference is the 24-bit original signal scaled to the 16-bit range
-static double snr_db(const double *ref, const int16_t *dec, int stride, int d, int rate) {
-    size_t start = (size_t)rate / 2, end = (size_t)rate * (kSeconds - 1) + rate / 2;
+// SNR (dB) excluding the first and last half second of this run, aligned by delay d. The reference is the 24-bit original signal scaled to the 16-bit range
+static double snr_db(const double *ref, const int16_t *dec, int stride, int d, size_t frames, int rate) {
+    size_t start = (size_t)rate / 2;
+    if (frames <= 2 * start || d < 0 || (size_t)d > start) return -1e9;
+    size_t end = frames - start;
     double sig = 0, err = 0;
     for (size_t i = start; i < end; i++) {
         double e = dec[(i + d) * stride] - ref[i];
@@ -214,7 +216,7 @@ static bool run(const TestConfig *tc, int rate, size_t mtu, const int32_t *left,
                 ref[n] = (mono ? (left[n] + right[n]) / 2.0 : (ch == 0 ? left[n] : right[n])) / 256.0;
             }
             int d = find_delay(ref, decoded + ch, 2, frames, rate);
-            res->snr[ch] = d < 0 ? -1e9 : snr_db(ref, decoded + ch, 2, d, rate);
+            res->snr[ch] = d < 0 ? -1e9 : snr_db(ref, decoded + ch, 2, d, frames, rate);
             // The 8-subband SBC codec delay is 73 samples, 4-subband 37 (the encoder delay in PipeWire a2dp-codec-sbc.c L453-457)
             int expect = cfg.subbands == 8 ? 73 : 37;
             CHECK(d == expect, "%s %d Hz channel %d delay %d, expected %d", tc->name, rate, ch, d, expect);
@@ -393,10 +395,11 @@ static void test_bitpool_switch(void) {
         }
     }
     CHECK(bad == 0, "bitpool switch: %d wrong frame headers, frame lengths or decodes", bad);
+    CHECK(out_samples == frames, "bitpool switch: decoded %zu of %zu frames", out_samples, frames);
     double *ref = malloc(frames * sizeof(double));
     for (size_t n = 0; n < frames; n++) ref[n] = left[n] / 256.0;
     int d = find_delay(ref, decoded, 2, frames, rate);
-    double snr = d < 0 ? -1e9 : snr_db(ref, decoded, 2, d, rate);
+    double snr = d < 0 ? -1e9 : snr_db(ref, decoded, 2, d, frames, rate);
     // The lowest tier, bitpool 29, is roughly below MQ; the whole-run SNR minimum leaves margin below the observed value
     printf("Bitpool switch %d→%d→%d→%d→%d: %zu PCM frames per packet unchanged, delay %d, left channel whole-run SNR %.1f dB\n", pools[0], pools[1], pools[2],
            pools[3], pools[4], per_packet, d, snr);
