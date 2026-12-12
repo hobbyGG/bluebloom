@@ -37,6 +37,18 @@ open /Applications/BlueBloom.app
 - aptX 与 aptX HD 在 Wi-Fi 频段变化导致包大小调整时沿用原编码器，保持预测状态与校验周期连续。
 - 真机验证时查看 `~/Library/Logs/BlueBloom.log` 中的 `Configuring SEID`、`aptX Adaptive R` 和码率变化记录，结合听感确认。离线测试无法验证特定固件的解码表现。
 
+## 排查短促的单声道爆音
+
+当实时采集队列超过 400 毫秒时，Blue Bloom 会跳过一段音频，只保留最后 100 毫秒。左右声道在跳过前后的波形不同，可能只有一边出现突变。自用版用原本将被丢弃的开头 2 毫秒与保留段的开头交叉淡化。开始或恢复推流时，前 2 毫秒从静音淡入。所有实时编码共享这条路径，正常连续播放不做额外处理。
+
+发生异响时，可在**当时播放的 Mac** 上对照 `~/Library/Logs/BlueBloom.log` 的时间，检查以下记录。记录不包含音频内容。
+
+- `Capture backlog trimmed` 表示采集积压，记录跳过的帧数与过渡长度。
+- `media channel blocked` 表示媒体发送被阻塞。单独出现这条记录不一定会丢帧。
+- `Resumed after` 或 `Configuring SEID` 可用于核对恢复播放或编码切换。
+
+过渡只能减轻软件跳过采样时的波形突变。它不能补回丢失的音频，也无法判断耳机收到的数据或降噪系统的状态。
+
 ## 离线回归
 
 `--test` 运行下列测试。测试使用模拟连接、内存音频和临时套接字，无需接管蓝牙或安装驱动。
@@ -46,7 +58,7 @@ open /Applications/BlueBloom.app
 | `avrcp_frames` | 遥控命令字段、播放状态订阅、连续 32 次调音量、确认丢失、错配应答和关闭后的对象释放 |
 | `aptx_packets` | R1、R2 能力协商和四组参考数据包，aptX 与 aptX HD 在包大小变化时的码流连续性 |
 | `session_checks` | 断开中重连、取消重连、软件音量回退、固定长度信令拆包与粘包、多端点协商、编码优先级和拒绝回退、最高采样率和过小的媒体包 |
-| `streamer_pacing` | 模拟链路拥堵、恢复、发送节奏和自适应码率 |
+| `streamer_pacing` | 模拟链路拥堵、恢复、发送节奏、自适应码率、左右声道在过渡处的连续性和环形缓冲区回绕 |
 | `awdl_helper_test` | 模拟网络接口和辅助程序协议 |
 | `selftest`、`codectest` | aptX 编解码、编入的六种编码及采样率选择 |
 | `aac_roundtrip`、`ldac_roundtrip`、`sbc_roundtrip`、`rate_converter` | 三种编码的往返质量、SBC 切换码率时按实际帧数计算信噪比、采样率转换 |

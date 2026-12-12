@@ -16,6 +16,18 @@ static const double kMaxQueueSeconds = 0.40;
 // one arrival chunk (chunkFrames is clamped to that) stays queued
 static const double kOverflowKeepSeconds = 0.10;
 
+// Smooth only known cuts in live audio. A 2 ms transition fits in the already queued sound.
+static size_t TransitionFrames(double rate) {
+    return (size_t)llround(rate * 0.002);
+}
+
+// Smoothstep with zero slope at both ends. Complementary gains preserve identical samples.
+static float FadeIn(size_t index, size_t frames) {
+    if (frames < 2) return 1.f;
+    float t = (float)index / (float)(frames - 1);
+    return t * t * (3.f - 2.f * t);
+}
+
 // Chunk size tracking (PCMSource chunkFrames): the producer (IOProc or fetch thread) keeps the sizes of the last kChunkWindow
 // non-empty chunks it received and publishes their 75th percentile. Process taps and apps on the virtual device may hand
 // sound over in IO buffers of 50-85 ms (2400/4096/4800 frames) instead of ~10 ms. A single chunk counts as at most
@@ -66,6 +78,7 @@ static NSString *StatusText(OSStatus status) {
     _Atomic uint64_t _overflow;
     uint64_t _dropped;
     uint64_t _silentReads;
+    size_t _fadeInRemaining;  // armed at START, carried across short reads by the consumer
     Float64 _tapNominalRate;
     BOOL _running;
     BOOL _ownsDevice;
@@ -352,9 +365,22 @@ static NSString *StatusText(OSStatus status) {
         // catch-up pace
         size_t keep = MIN((size_t)(_format.mSampleRate * kOverflowKeepSeconds), limit / 2);
         size_t skip = available - keep;
+        // Crossfade from what would have played next into the retained audio. Both regions
+        // belong to the consumer until _read is released. Either can wrap independently.
+        double rate = _format.mSampleRate;
+        size_t fade = MIN(TransitionFrames(rate), MIN(keep, skip));
+        for (size_t i = 0; i < fade; i++) {
+            const float *old = _ring + ((tail + i) % _capacity) * 2;
+            float *next = _ring + ((tail + skip + i) % _capacity) * 2;
+            float weight = FadeIn(i, fade);
+            for (int ch = 0; ch < 2; ch++) next[ch] = old[ch] + weight * (next[ch] - old[ch]);
+        }
         atomic_store_explicit(&_read, tail + skip, memory_order_release);
         _dropped += skip;
         available -= skip;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            BBLog(@"Capture backlog trimmed by %zu frames (%.0f ms), crossfade %zu frames", skip, skip * 1000.0 / rate, fade);
+        });
     }
     return available;
 }
@@ -386,6 +412,8 @@ static NSString *StatusText(OSStatus status) {
 - (void)dropBacklog {
     uint64_t head = atomic_load_explicit(&_written, memory_order_acquire);
     atomic_store_explicit(&_read, head, memory_order_release);
+    // The first sample after START can land anywhere on a waveform, including its peak.
+    _fadeInRemaining = TransitionFrames(_format.mSampleRate);
 }
 
 - (size_t)read:(uint8_t *)output frames:(size_t)frames {
@@ -396,6 +424,13 @@ static NSString *StatusText(OSStatus status) {
     for (size_t i = 0; i < available; i++) {
         size_t slot = (size_t)((tail + i) % _capacity) * 2;
         float left = _ring[slot], right = _ring[slot + 1];
+        if (_fadeInRemaining) {
+            size_t fade = TransitionFrames(_format.mSampleRate);
+            float gain = FadeIn(fade - _fadeInRemaining, fade);
+            left *= gain;
+            right *= gain;
+            _fadeInRemaining--;
+        }
         if (left != 0 || right != 0) silent = NO;
         PutS24(output + i * kPCMBytesPerSample, left);
         PutS24(output + i * kPCMBytesPerSample + 3, right);

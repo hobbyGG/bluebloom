@@ -1433,6 +1433,65 @@ static int TestPutS24BitExact(void) {
     return failures;
 }
 
+// A forced trim joins unrelated points on the two waveforms. Reverse polarity on one channel
+// while the other stays constant. Put the retained audio across the physical end of the ring.
+static int TestCaptureSplices(void) {
+    int failures = 0;
+    printf("capture-splices\n");
+    for (NSNumber *value in @[@44100, @48000, @96000]) {
+        UInt32 rate = value.unsignedIntValue;
+        UInt32 count = rate / 2, skip = rate * 4 / 10;
+        size_t fade = (size_t)llround(rate * 0.002);
+        float *samples = calloc(2 * count, sizeof(float));
+        uint8_t pcm[256 * 6];
+        for (int ch = 0; ch < 2; ch++) {
+            SystemAudioSource *source = MakeCaptureSource(rate);
+            // Advance both ring cursors, leaving 32 frames before the wrap at the new read position.
+            size_t advance = 2 * rate - skip - 32 - 256;
+            while (advance) {
+                UInt32 n = (UInt32)MIN(advance, count);
+                [source receiveChunk:samples frames:n rate:rate];
+                [source dropBacklog];
+                advance -= n;
+            }
+            for (size_t i = 0; i < count; i++) {
+                samples[2 * i + ch] = i < skip ? 0.5f : -0.5f;
+                samples[2 * i + 1 - ch] = 0.25f;
+            }
+            // The first short read is less than one fade, as in a codec accepting 1 ms of PCM.
+            [source receiveChunk:samples frames:256 rate:rate];
+            [source read:pcm frames:32];
+            [source read:pcm + 32 * 6 frames:224];
+            int32_t last = 0, step = 0;
+            BOOL exact = YES;
+            for (size_t i = 0; i < 256; i++) {
+                int32_t v = GetS24(pcm + i * 6 + ch * 3);
+                step = MAX(step, abs(v - last));
+                last = v;
+                if (i >= fade && (v != 4194304 || GetS24(pcm + i * 6 + (1 - ch) * 3) != 2097152)) exact = NO;
+            }
+            EXPECT(step < 100000 && exact && !source.droppedFrames, @"%u Hz ch %d: smooth start across reads, then exact PCM (step %d)", rate, ch, step);
+
+            [source receiveChunk:samples frames:count rate:rate];
+            EXPECT(source.availableFrames == count - skip && source.droppedFrames == skip,
+                   @"%u Hz ch %d: smoothing does not move the trim point", rate, ch);
+            [source read:pcm frames:256];
+            step = 0;
+            BOOL otherExact = YES;
+            for (size_t i = 0; i < 256; i++) {
+                int32_t v = GetS24(pcm + i * 6 + ch * 3);
+                step = MAX(step, abs(v - last));
+                last = v;
+                if (GetS24(pcm + i * 6 + (1 - ch) * 3) != 2097152) otherExact = NO;
+            }
+            EXPECT(step < 180000 && last == -4194304 && otherExact,
+                   @"%u Hz ch %d: smooth trim, other channel bit-exact (step %d)", rate, ch, step);
+        }
+        free(samples);
+    }
+    return failures;
+}
+
 #pragma mark - Partial media writes
 
 // Socket whose sends the kernel takes only part of: by a fixed pattern a send takes all of it, 1 byte, half, all but one byte,
@@ -1608,7 +1667,7 @@ int main(void) {
         int failures = 0;
         if (!getenv("STREAMER_TEST_ONLY")) {
             failures += TestChunkEstimator() + TestOverflowTrim() + TestUpsampledChunks() + TestWallClockAbr() + TestLdacDeadband() +
-                        TestMediaThreadLifecycle() + TestPutS24BitExact() + TestPartialWrite();
+                        TestMediaThreadLifecycle() + TestPutS24BitExact() + TestCaptureSplices() + TestPartialWrite();
         }
 
         NSArray *healthy = @[@[@0, @(kHealthyKbps)]];
